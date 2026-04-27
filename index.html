@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Lock Screen Media Player</title>
+
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0b0b0f;
+      color: white;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+    }
+
+    .app {
+      width: min(720px, 100%);
+      background: #171720;
+      border-radius: 24px;
+      padding: 22px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.35);
+    }
+
+    h1 {
+      margin-top: 0;
+      font-size: 28px;
+    }
+
+    p {
+      color: #c8c8d8;
+      line-height: 1.5;
+    }
+
+    input {
+      width: 100%;
+      margin: 16px 0;
+      padding: 14px;
+      background: #242434;
+      color: white;
+      border: 1px solid #3a3a4d;
+      border-radius: 14px;
+    }
+
+    video, audio {
+      width: 100%;
+      margin-top: 14px;
+      border-radius: 16px;
+      background: black;
+    }
+
+    video {
+      max-height: 45vh;
+    }
+
+    .buttons {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 14px;
+      font-weight: 800;
+      font-size: 15px;
+      background: #7cc7ff;
+      color: #061018;
+    }
+
+    label {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-top: 14px;
+      color: #c8c8d8;
+    }
+
+    label input {
+      width: auto;
+      margin: 0;
+    }
+
+    #status {
+      font-size: 14px;
+      color: #aeb0c4;
+      margin-top: 14px;
+    }
+
+    @media (max-width: 560px) {
+      .buttons {
+        grid-template-columns: 1fr;
+      }
+
+      .app {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="app">
+    <h1>Lock Screen Media Player</h1>
+
+    <p>
+      Choose a local video or audio file. Video plays on screen, and audio mode helps keep playback going when your phone locks.
+    </p>
+
+    <input id="fileInput" type="file" accept="video/*,audio/*" />
+
+    <video id="video" controls playsinline preload="metadata"></video>
+
+    <audio id="audio" controls preload="metadata"></audio>
+
+    <div class="buttons">
+      <button id="playBtn">Play</button>
+      <button id="pauseBtn">Pause</button>
+      <button id="syncBtn">Sync</button>
+    </div>
+
+    <label>
+      <input id="audioMode" type="checkbox" checked />
+      Lock-screen audio mode
+    </label>
+
+    <label>
+      <input id="loopMode" type="checkbox" />
+      Loop
+    </label>
+
+    <p id="status">No file selected.</p>
+  </main>
+
+  <script>
+    const fileInput = document.getElementById("fileInput");
+    const video = document.getElementById("video");
+    const audio = document.getElementById("audio");
+    const playBtn = document.getElementById("playBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const syncBtn = document.getElementById("syncBtn");
+    const audioMode = document.getElementById("audioMode");
+    const loopMode = document.getElementById("loopMode");
+    const statusText = document.getElementById("status");
+
+    let fileUrl = null;
+
+    function setStatus(text) {
+      statusText.textContent = text;
+    }
+
+    function updateMediaSession(title) {
+      if (!("mediaSession" in navigator)) return;
+
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: title || "Local Media",
+        artist: "Lock Screen Media Player",
+        album: "Browser Player"
+      });
+
+      navigator.mediaSession.setActionHandler("play", playMedia);
+      navigator.mediaSession.setActionHandler("pause", pauseMedia);
+
+      navigator.mediaSession.setActionHandler("seekbackward", () => {
+        audio.currentTime = Math.max(0, audio.currentTime - 10);
+        video.currentTime = audio.currentTime;
+      });
+
+      navigator.mediaSession.setActionHandler("seekforward", () => {
+        audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 10);
+        video.currentTime = audio.currentTime;
+      });
+    }
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      if (fileUrl) {
+        URL.revokeObjectURL(fileUrl);
+      }
+
+      fileUrl = URL.createObjectURL(file);
+
+      video.src = fileUrl;
+      audio.src = fileUrl;
+
+      video.loop = loopMode.checked;
+      audio.loop = loopMode.checked;
+
+      video.muted = audioMode.checked;
+
+      updateMediaSession(file.name);
+
+      setStatus("Loaded: " + file.name);
+    });
+
+    async function playMedia() {
+      if (!fileUrl) {
+        setStatus("Choose a file first.");
+        return;
+      }
+
+      video.loop = loopMode.checked;
+      audio.loop = loopMode.checked;
+
+      try {
+        if (audioMode.checked) {
+          video.muted = true;
+
+          video.currentTime = audio.currentTime || video.currentTime || 0;
+
+          await audio.play();
+
+          video.play().catch(() => {});
+
+          setStatus("Playing in lock-screen audio mode.");
+        } else {
+          audio.pause();
+          video.muted = false;
+          video.currentTime = audio.currentTime || video.currentTime || 0;
+
+          await video.play();
+
+          setStatus("Playing normal video mode.");
+        }
+      } catch (error) {
+        setStatus("Playback was blocked. Tap Play again.");
+      }
+    }
+
+    function pauseMedia() {
+      audio.pause();
+      video.pause();
+      setStatus("Paused.");
+    }
+
+    playBtn.addEventListener("click", playMedia);
+    pauseBtn.addEventListener("click", pauseMedia);
+
+    syncBtn.addEventListener("click", () => {
+      if (!fileUrl) return;
+
+      if (audioMode.checked) {
+        video.currentTime = audio.currentTime;
+      } else {
+        audio.currentTime = video.currentTime;
+      }
+
+      setStatus("Synced.");
+    });
+
+    audioMode.addEventListener("change", () => {
+      video.muted = audioMode.checked;
+      setStatus(audioMode.checked ? "Lock-screen audio mode enabled." : "Normal video mode enabled.");
+    });
+
+    loopMode.addEventListener("change", () => {
+      video.loop = loopMode.checked;
+      audio.loop = loopMode.checked;
+    });
+
+    audio.addEventListener("timeupdate", () => {
+      if (!audioMode.checked) return;
+      if (Math.abs(video.currentTime - audio.currentTime) > 0.4) {
+        video.currentTime = audio.currentTime;
+      }
+    });
+
+    video.addEventListener("seeking", () => {
+      if (!audioMode.checked) return;
+      audio.currentTime = video.currentTime;
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && audioMode.checked && !audio.paused) {
+        video.currentTime = audio.currentTime;
+        video.play().catch(() => {});
+      }
+    });
+  </script>
+</body>
+</html>
